@@ -3,7 +3,7 @@
 
 export const STANDARD_MODEL = 'gpt-6-luna';
 
-// Only ever used for an admin: see selectedModel in the workout and program functions.
+// Only ever used for an admin, for workouts and form checks.
 export const PREMIUM_MODEL = 'gpt-6.1-terra';
 
 // Dollars per million tokens

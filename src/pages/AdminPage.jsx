@@ -1492,7 +1492,7 @@ export default function AdminPage() {
                     }`}
                   >
                     <div className="font-semibold">Premium</div>
-                    <div className="text-xs opacity-75 mt-1">GPT-6.1 Terra (~$0.02/workout)</div>
+                    <div className="text-xs opacity-75 mt-1">GPT-6.1 Terra (~$0.01/workout)</div>
                   </button>
                 </div>
               </div>

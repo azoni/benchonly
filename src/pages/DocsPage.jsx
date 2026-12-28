@@ -574,7 +574,7 @@ function SectionContent({ id }) {
             </div>
             <div>
               <span className="text-iron-100 font-medium">Premium</span>
-              <p className="text-xs text-iron-500">More capable model for complex programs and nuanced coaching. Currently in beta.</p>
+              <p className="text-xs text-iron-500">More capable model for complex workouts and nuanced coaching. Currently in beta.</p>
             </div>
           </div>
         </div>
