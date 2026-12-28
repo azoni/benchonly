@@ -55,8 +55,9 @@ export async function handler(event) {
     // Build the user prompt
     const userPrompt = `Create a group workout:\n\n${contextStr}\n\n${prompt ? `COACH REQUEST: ${prompt}` : 'Generate appropriate strength workout.'}`;
 
-    // Scale tokens by athlete count
-    const maxTokens = Math.min(2500 + ((athletes?.length || 1) * 1000), 8000);
+    // Scale tokens by athlete count. A long workout takes up to 1,800 tokens per athlete, and an
+    // answer that runs out of room is lost as invalid JSON.
+    const maxTokens = Math.min(2500 + ((athletes?.length || 1) * 2000), 20000);
 
     const startTime = Date.now();
     const completion = await openai.chat.completions.create({
