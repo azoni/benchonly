@@ -844,7 +844,7 @@ function SectionContent({ id }) {
             </div>
             <div className="flex justify-between">
               <span className="text-iron-400">AI</span>
-              <span className="text-iron-200">OpenAI GPT-4.1-mini / GPT-4o-mini</span>
+              <span className="text-iron-200">OpenAI GPT-6 Luna / GPT-6.1 Terra</span>
             </div>
             <div className="flex justify-between">
               <span className="text-iron-400">PWA</span>

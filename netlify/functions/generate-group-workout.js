@@ -1,6 +1,7 @@
 import { verifyAuth, UNAUTHORIZED, getCorsHeaders, optionsResponse, admin } from './utils/auth.js';
 import { logActivity, logError } from './utils/logger.js';
 import { checkRateLimit, deductCredits, refundCredits } from './utils/credits.js';
+import { STANDARD_MODEL, PREMIUM_MODEL, modelRequest, costOf } from './utils/models.js';
 import OpenAI from 'openai';
 
 const db = admin.apps.length ? admin.firestore() : null;
@@ -43,7 +44,7 @@ export async function handler(event) {
       return { statusCode: 500, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify({ error: 'Database unavailable' }) };
     }
 
-    const selectedModel = (model === 'premium' && auth.isAdmin) ? 'gpt-4.1-mini' : 'gpt-4o-mini';
+    const selectedModel = (model === 'premium' && auth.isAdmin) ? PREMIUM_MODEL : STANDARD_MODEL;
 
     // Fetch group data
     let groupAdmins = [coachId], groupMembers = [coachId];
@@ -107,9 +108,9 @@ export async function handler(event) {
 
     const startTime = Date.now();
     const completion = await openai.chat.completions.create({
-      model: selectedModel,
+      ...modelRequest({ model: selectedModel, maxTokens, temperature: 0.7 }),
       messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-      response_format: { type: 'json_object' }, temperature: 0.7, max_tokens: maxTokens,
+      response_format: { type: 'json_object' },
     });
     const responseTime = Date.now() - startTime;
     const usage = completion.usage;
@@ -123,7 +124,7 @@ export async function handler(event) {
     if (!result.athleteWorkouts) return { statusCode: 500, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify({ error: 'AI response missing athleteWorkouts' }) };
 
     const createdWorkouts = await saveWorkouts(result, athletes, coachId, groupId, groupAdmins, groupMembers, selectedModel, workoutDate, userPrompt);
-    const cost = calcCost(usage, selectedModel);
+    const cost = costOf(usage, selectedModel);
     await logUsage(db, coachId, selectedModel, usage, cost, responseTime, athletes, groupId, prompt, result);
 
     const inlineResult = {
@@ -217,11 +218,6 @@ async function saveWorkouts(result, athletes, coachId, groupId, groupAdmins, gro
     created.push({ athleteId, workoutId: docRef.id, athleteName: aw.athleteName });
   }
   return created;
-}
-
-function calcCost(usage, model) {
-  const isPremium = model === 'gpt-4.1-mini';
-  return (usage.prompt_tokens / 1e6) * (isPremium ? 0.40 : 0.15) + (usage.completion_tokens / 1e6) * (isPremium ? 1.60 : 0.60);
 }
 
 async function logUsage(database, coachId, model, usage, cost, responseTime, athletes, groupId, prompt, result) {

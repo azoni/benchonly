@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { verifyAuth, UNAUTHORIZED, getCorsHeaders, optionsResponse, admin } from './utils/auth.js';
 import { logActivity, logError } from './utils/logger.js';
 import { checkRateLimit, deductCredits, refundCredits } from './utils/credits.js';
+import { STANDARD_MODEL, PREMIUM_MODEL, modelRequest, costOf } from './utils/models.js';
 import { buildSystemPrompt, buildUserMessage, buildGeminiParts, formatPoseContext, computeOverallScore } from './utils/formCheckPrompt.js';
 import { callGemini } from './utils/gemini.js';
 
@@ -151,7 +152,7 @@ export async function handler(event) {
 
     logActivity({ type: 'form-check', title: 'Form Check (Inline)', description: `${frames.length} frames (${quality || 'standard'})${hasPoseData ? ' + pose data' : ''}`, metadata: { userId, frameCount: frames.length, quality: quality || 'standard', hasPoseData } });
 
-    // ─── AI call: Gemini first, GPT-4o fallback ───
+    // ─── AI call: Gemini first, OpenAI fallback ───
     let raw = '', aiModel = '', promptTokens = 0, completionTokens = 0, cost = 0;
     const startMs = Date.now();
     let usedGemini = false;
@@ -168,25 +169,21 @@ export async function handler(event) {
       console.log('[form-check] Gemini responded in', Date.now() - startMs, 'ms using', aiModel);
     } catch (geminiErr) {
       console.warn('[form-check] Gemini failed, falling back to OpenAI:', geminiErr.message);
-      const gptModel = isPremium ? 'gpt-4o' : 'gpt-4o-mini';
+      const gptModel = isPremium ? PREMIUM_MODEL : STANDARD_MODEL;
       const content = buildUserMessage(frames, timestamps, exercise, note, imageDetail, poseContext);
       const response = await openai.chat.completions.create({
-        model: gptModel,
+        ...modelRequest({ model: gptModel, maxTokens: 4096, temperature: 0.3 }),
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content },
         ],
-        max_tokens: 4096,
-        temperature: 0.3,
       });
       raw = response.choices[0]?.message?.content || '';
       aiModel = gptModel;
       promptTokens = response.usage.prompt_tokens;
       completionTokens = response.usage.completion_tokens;
-      const inputRate = isPremium ? 2.50 : 0.15;
-      const outputRate = isPremium ? 10.00 : 0.60;
-      cost = (promptTokens / 1e6) * inputRate + (completionTokens / 1e6) * outputRate;
+      cost = costOf(response.usage, gptModel);
       console.log('[form-check] OpenAI responded in', Date.now() - startMs, 'ms using', aiModel);
     }
 

@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { verifyAuth, UNAUTHORIZED, getCorsHeaders, optionsResponse } from './utils/auth.js';
 import { logActivity, logError } from './utils/logger.js';
 import { checkRateLimit, deductCredits, refundCredits } from './utils/credits.js';
+import { STANDARD_MODEL, modelRequest, costOf } from './utils/models.js';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -82,13 +83,11 @@ Rules:
 - RESPOND WITH ONLY THE JSON`;
 
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      ...modelRequest({ maxTokens: 500, temperature: 0.8 }),
       messages: [
         { role: 'system', content: 'You are a strength coach. Suggest exercise alternatives. Respond only with JSON.' },
         { role: 'user', content: prompt }
       ],
-      temperature: 0.8,
-      max_tokens: 500,
     });
 
     const responseText = completion.choices[0].message.content;
@@ -108,9 +107,9 @@ Rules:
       type: 'exercise_swapped',
       title: `Swapped: ${exerciseName} → ${exercise.name}`,
       description: reason || 'User requested exercise swap',
-      model: 'gpt-4o-mini',
+      model: STANDARD_MODEL,
       tokens: usage?.total_tokens || 0,
-      cost: ((usage?.prompt_tokens || 0) / 1e6) * 0.15 + ((usage?.completion_tokens || 0) / 1e6) * 0.60,
+      cost: costOf(usage),
       metadata: { original: exerciseName, replacement: exercise.name, type: exerciseType },
     });
 

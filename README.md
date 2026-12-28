@@ -16,7 +16,7 @@ AI-powered workout tracking for serious lifters. Track workouts, set goals, mana
 
 - **Frontend**: React 18, Vite, Tailwind CSS, Framer Motion
 - **Backend**: Firebase (Auth + Firestore), Netlify Functions
-- **AI**: OpenAI GPT-4 Turbo
+- **AI**: OpenAI GPT-6 Luna
 - **State**: Zustand with persistence
 - **PWA**: Service worker, offline support
 
