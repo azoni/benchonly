@@ -31,8 +31,12 @@ function getComponentFiles() {
 // ============================================================
 // SERVER-SIDE: Every function must verify auth
 // ============================================================
+// Row Crew's server calls this one with a key instead of a person's sign-in;
+// row-crew-sync.test.js checks that.
+const CALLED_BY_A_SERVER = ['log-external-cardio.js']
+
 describe('serverless function auth enforcement', () => {
-  const functions = getFunctionFiles()
+  const functions = getFunctionFiles().filter(([name]) => !CALLED_BY_A_SERVER.includes(name))
   
   it.each(functions)('%s imports verifyAuth', (name, path) => {
     const content = readFile(path)
