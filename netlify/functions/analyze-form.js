@@ -3,8 +3,7 @@ import { verifyAuth, UNAUTHORIZED, getCorsHeaders, optionsResponse, admin } from
 import { logActivity, logError } from './utils/logger.js';
 import { checkRateLimit, deductCredits, refundCredits } from './utils/credits.js';
 import { STANDARD_MODEL, PREMIUM_MODEL, modelRequest, costOf } from './utils/models.js';
-import { buildSystemPrompt, buildUserMessage, buildGeminiParts, formatPoseContext, computeOverallScore } from './utils/formCheckPrompt.js';
-import { callGemini } from './utils/gemini.js';
+import { buildSystemPrompt, buildUserMessage, formatPoseContext, computeOverallScore } from './utils/formCheckPrompt.js';
 
 const db = admin.apps.length ? admin.firestore() : null;
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 22000 });
@@ -152,42 +151,22 @@ export async function handler(event) {
 
     logActivity({ type: 'form-check', title: 'Form Check (Inline)', description: `${frames.length} frames (${quality || 'standard'})${hasPoseData ? ' + pose data' : ''}`, metadata: { userId, frameCount: frames.length, quality: quality || 'standard', hasPoseData } });
 
-    // ─── AI call: Gemini first, OpenAI fallback ───
-    let raw = '', aiModel = '', promptTokens = 0, completionTokens = 0, cost = 0;
+    const aiModel = isPremium ? PREMIUM_MODEL : STANDARD_MODEL;
     const startMs = Date.now();
-    let usedGemini = false;
-
-    try {
-      const parts = buildGeminiParts(frames, timestamps, exercise, note, poseContext);
-      const gemini = await callGemini(systemPrompt, parts, isPremium);
-      raw = gemini.text;
-      aiModel = gemini.model;
-      promptTokens = gemini.promptTokens;
-      completionTokens = gemini.completionTokens;
-      cost = gemini.cost;
-      usedGemini = true;
-      console.log('[form-check] Gemini responded in', Date.now() - startMs, 'ms using', aiModel);
-    } catch (geminiErr) {
-      console.warn('[form-check] Gemini failed, falling back to OpenAI:', geminiErr.message);
-      const gptModel = isPremium ? PREMIUM_MODEL : STANDARD_MODEL;
-      const content = buildUserMessage(frames, timestamps, exercise, note, imageDetail, poseContext);
-      const response = await openai.chat.completions.create({
-        ...modelRequest({ model: gptModel, maxTokens: 4096, temperature: 0.3 }),
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content },
-        ],
-      });
-      raw = response.choices[0]?.message?.content || '';
-      aiModel = gptModel;
-      promptTokens = response.usage.prompt_tokens;
-      completionTokens = response.usage.completion_tokens;
-      cost = costOf(response.usage, gptModel);
-      console.log('[form-check] OpenAI responded in', Date.now() - startMs, 'ms using', aiModel);
-    }
-
+    const response = await openai.chat.completions.create({
+      ...modelRequest({ model: aiModel, maxTokens: 4096, temperature: 0.3 }),
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: buildUserMessage(frames, timestamps, exercise, note, imageDetail, poseContext) },
+      ],
+    });
     const responseTime = Date.now() - startMs;
+    const raw = response.choices[0]?.message?.content || '';
+    const promptTokens = response.usage.prompt_tokens;
+    const completionTokens = response.usage.completion_tokens;
+    const cost = costOf(response.usage, aiModel);
+    console.log('[form-check] OpenAI responded in', responseTime, 'ms using', aiModel);
 
     let analysis;
     try {
@@ -205,7 +184,7 @@ export async function handler(event) {
       try {
         await db.collection('tokenUsage').add({
           userId, feature: 'form-check', model: aiModel,
-          provider: usedGemini ? 'gemini' : 'openai',
+          provider: 'openai',
           promptTokens, completionTokens,
           totalTokens: promptTokens + completionTokens,
           estimatedCost: cost, responseTimeMs: responseTime,
