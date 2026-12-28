@@ -1,53 +1,53 @@
-import admin from 'firebase-admin';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { admin } from './utils/auth.js';
 
-// Initialize Firebase Admin
-if (!admin.apps.length) {
-  const projectId = process.env.FIREBASE_PROJECT_ID;
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n');
-  if (projectId && clientEmail && privateKey) {
-    admin.initializeApp({
-      credential: admin.credential.cert({ projectId, clientEmail, privateKey }),
-    });
-  }
+// Rows from Row Crew, as cardio workouts for the person with the same e-mail
+// address.
+//
+// Row Crew's server calls this (its row-saved function) once it has checked who
+// is signed in and has read the saved row. Both sites have the same
+// CROSS_APP_SYNC_SECRET in their settings; without it here, nothing is accepted.
+//
+// Body: { secret, rowId, email, meters, time, calories, date }, the time in
+// seconds. time, calories and date may be missing.
+
+const hash = (value) => createHash('sha256').update(value).digest();
+
+function keyIsRight(key) {
+  const expected = process.env.CROSS_APP_SYNC_SECRET;
+  return Boolean(expected) && typeof key === 'string' && timingSafeEqual(hash(key), hash(expected));
 }
 
-const db = admin.firestore();
-const SYNC_SECRET = process.env.CROSS_APP_SYNC_SECRET || 'rowcrew-benchonly-sync-2026';
+const inRange = (value, min, max) => (typeof value === 'number' && value >= min && value <= max ? value : null);
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Content-Type': 'application/json',
-};
+const reply = (statusCode, body) => ({
+  statusCode,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
 
 export const handler = async (event) => {
-  if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: CORS_HEADERS };
-  if (event.httpMethod !== 'POST') return { statusCode: 405, headers: CORS_HEADERS, body: '{"error":"POST only"}' };
+  if (event.httpMethod !== 'POST') return reply(405, { error: 'POST only' });
 
   try {
-    const body = JSON.parse(event.body || '{}');
-    const { secret, email, meters, time, calories, date, source } = body;
+    const body = JSON.parse(event.body || '{}') || {};
+    if (!keyIsRight(body.secret)) return reply(403, { error: 'Invalid secret' });
 
-    // Verify shared secret
-    if (secret !== SYNC_SECRET) {
-      return { statusCode: 403, headers: CORS_HEADERS, body: '{"error":"Invalid secret"}' };
+    const { rowId, email } = body;
+    const meters = inRange(body.meters, 1, 100_000);
+    if (typeof rowId !== 'string' || !/^[\w-]{1,100}$/.test(rowId) || typeof email !== 'string' || !email.includes('@') || !meters) {
+      return reply(400, { error: 'rowId, email and meters required' });
     }
+    const time = inRange(body.time, 1, 86_400);
+    const calories = inRange(body.calories, 1, 20_000);
+    const date = new Date(body.date);
 
-    if (!email || !meters) {
-      return { statusCode: 400, headers: CORS_HEADERS, body: '{"error":"email and meters required"}' };
-    }
-
-    // Find benchonly user by email
-    let userId = null;
-    try {
-      const userRecord = await admin.auth().getUserByEmail(email);
-      userId = userRecord.uid;
-    } catch (e) {
-      // User doesn't exist on benchonly
-      return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, synced: false, reason: 'User not found on BenchOnly' }) };
-    }
+    // Only an address that its owner has confirmed counts as the same person.
+    const account = await admin.auth().getUserByEmail(email).catch((error) => {
+      if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-email') return null;
+      throw error;
+    });
+    if (!account?.emailVerified) return reply(200, { ok: true, synced: false, reason: 'User not found on BenchOnly' });
 
     // Calculate duration in minutes from time in seconds
     const durationMinutes = time ? Math.round(time / 60) : Math.round(meters / 100); // estimate ~100m/min if no time
@@ -55,31 +55,33 @@ export const handler = async (event) => {
     // Calculate calories — use provided or estimate from MET value for rowing (7.0 MET)
     const estimatedCalories = calories || Math.round(durationMinutes * 7.0 * 1.1); // rough estimate
 
-    // Create cardio workout entry
-    await db.collection('workouts').add({
-      userId,
-      workoutType: 'cardio',
-      name: 'Rowing Machine',
-      activityType: 'rowing_machine',
-      duration: durationMinutes,
-      distance: meters,
-      estimatedCalories,
-      notes: `Synced from Row Crew — ${meters.toLocaleString()}m${time ? ` in ${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}` : ''}`,
-      date: date ? new Date(date) : new Date(),
-      status: 'completed',
-      completedAt: admin.firestore.FieldValue.serverTimestamp(),
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      syncSource: 'rowcrew',
-    });
+    // The row's id is part of the workout's, so a row that arrives twice is added once.
+    const now = admin.firestore.FieldValue.serverTimestamp();
+    try {
+      await admin.firestore().collection('workouts').doc(`rowcrew_${rowId}`).create({
+        userId: account.uid,
+        workoutType: 'cardio',
+        name: 'Rowing Machine',
+        activityType: 'rowing_machine',
+        duration: durationMinutes,
+        distance: meters,
+        estimatedCalories,
+        notes: `Synced from Row Crew — ${meters.toLocaleString('en-US')}m${time ? ` in ${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}` : ''}`,
+        date: Number.isNaN(date.getTime()) ? new Date() : date,
+        status: 'completed',
+        completedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        syncSource: 'rowcrew',
+      });
+    } catch (error) {
+      if (error.code === 6) return reply(200, { ok: true, synced: false, reason: 'Already synced' }); // ALREADY_EXISTS
+      throw error;
+    }
 
-    return {
-      statusCode: 200,
-      headers: CORS_HEADERS,
-      body: JSON.stringify({ ok: true, synced: true }),
-    };
+    return reply(200, { ok: true, synced: true });
   } catch (error) {
     console.error('External cardio log error:', error);
-    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: error.message }) };
+    return reply(error instanceof SyntaxError ? 400 : 500, { error: 'Could not add the row' });
   }
 };
