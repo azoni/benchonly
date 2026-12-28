@@ -574,7 +574,7 @@ function SectionContent({ id }) {
             </div>
             <div>
               <span className="text-iron-100 font-medium">Premium</span>
-              <p className="text-xs text-iron-500">More capable model for complex programs and nuanced coaching. Currently in beta.</p>
+              <p className="text-xs text-iron-500">More capable model for complex workouts and nuanced coaching. Currently in beta.</p>
             </div>
           </div>
         </div>
@@ -844,7 +844,7 @@ function SectionContent({ id }) {
             </div>
             <div className="flex justify-between">
               <span className="text-iron-400">AI</span>
-              <span className="text-iron-200">OpenAI GPT-4.1-mini / GPT-4o-mini</span>
+              <span className="text-iron-200">OpenAI GPT-6 Luna / GPT-6.1 Terra</span>
             </div>
             <div className="flex justify-between">
               <span className="text-iron-400">PWA</span>

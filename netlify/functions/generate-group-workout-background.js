@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { admin } from './utils/auth.js';
 import { logActivity, logError } from './utils/logger.js';
 import { refundCredits } from './utils/credits.js';
+import { modelRequest, costOf } from './utils/models.js';
 
 const db = admin.apps.length ? admin.firestore() : null;
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 120000 });
@@ -54,19 +55,18 @@ export async function handler(event) {
     // Build the user prompt
     const userPrompt = `Create a group workout:\n\n${contextStr}\n\n${prompt ? `COACH REQUEST: ${prompt}` : 'Generate appropriate strength workout.'}`;
 
-    // Scale tokens by athlete count
-    const maxTokens = Math.min(2500 + ((athletes?.length || 1) * 1000), 8000);
+    // Scale tokens by athlete count. A long workout takes up to 1,800 tokens per athlete, and an
+    // answer that runs out of room is lost as invalid JSON.
+    const maxTokens = Math.min(2500 + ((athletes?.length || 1) * 2000), 20000);
 
     const startTime = Date.now();
     const completion = await openai.chat.completions.create({
-      model: selectedModel,
+      ...modelRequest({ model: selectedModel, maxTokens, temperature: 0.7 }),
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
       response_format: { type: 'json_object' },
-      temperature: 0.7,
-      max_tokens: maxTokens,
     });
 
     const responseTime = Date.now() - startTime;
@@ -196,11 +196,7 @@ export async function handler(event) {
       createdWorkouts.push({ athleteId, workoutId: docRef.id, athleteName: aw.athleteName });
     }
 
-    // Cost calculation
-    const isPremium = selectedModel === 'gpt-4.1-mini';
-    const inputRate = isPremium ? 0.40 : 0.15;
-    const outputRate = isPremium ? 1.60 : 0.60;
-    const cost = (usage.prompt_tokens / 1e6) * inputRate + (usage.completion_tokens / 1e6) * outputRate;
+    const cost = costOf(usage, selectedModel);
 
     // Log AI usage
     try {

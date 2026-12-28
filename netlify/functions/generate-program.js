@@ -2,6 +2,7 @@ import OpenAI from 'openai'
 import { verifyAuth, UNAUTHORIZED, getCorsHeaders, optionsResponse } from './utils/auth.js';
 import { logActivity, logError } from './utils/logger.js';
 import { checkRateLimit, deductCredits, refundCredits } from './utils/credits.js';
+import { STANDARD_MODEL, modelRequest, costOf } from './utils/models.js';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
 
@@ -56,7 +57,6 @@ export async function handler(event) {
     const daysPerWeek = trainingDays.length
     const duration = workoutDuration || 45
     const type = programType || 'strength'
-    const selectedModel = (model === 'premium' && auth.isAdmin) ? 'gpt-4o' : 'gpt-4o-mini'
 
     // Normalize goal — support both old {lift} and new {lifts[]} format
     const lifts = goal?.lifts?.length > 0 ? goal.lifts : (goal?.lift ? [goal.lift] : [])
@@ -235,18 +235,18 @@ ${type === 'mixed' ? '- Balance barbell/dumbbell work with bodyweight movements 
 
     const startTime = Date.now()
 
-    // Scale max_tokens to program size
+    // Scale the answer's limit to program size
     const estimatedTokensPerWeek = daysPerWeek * 200
     const neededTokens = Math.min(Math.max(numWeeks * estimatedTokensPerWeek + 500, 4000), 12000)
 
+    // Always the standard model. PREMIUM_MODEL writes a program too slowly: Netlify closes
+    // the request after 30 seconds.
     const completion = await openai.chat.completions.create({
-      model: selectedModel,
+      ...modelRequest({ maxTokens: neededTokens, temperature: 0.7 }),
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: `Create the ${numWeeks}-week ${type} program now. Remember: each week must be DIFFERENT with progressive overload.${lifts.length > 1 ? ` Rotate through ${lifts.join(', ')} as primary lifts.` : ''}` }
       ],
-      temperature: 0.7,
-      max_tokens: neededTokens,
     })
 
     const responseTime = Date.now() - startTime
@@ -297,20 +297,14 @@ ${type === 'mixed' ? '- Balance barbell/dumbbell work with bodyweight movements 
       }
     }
 
-    // Calculate cost
-    let cost
-    if (selectedModel === 'gpt-4o') {
-      cost = (usage.prompt_tokens / 1e6) * 2.50 + (usage.completion_tokens / 1e6) * 10.00
-    } else {
-      cost = (usage.prompt_tokens / 1e6) * 0.15 + (usage.completion_tokens / 1e6) * 0.60
-    }
+    const cost = costOf(usage)
 
     const goalSummary = lifts.length > 0 ? lifts.join(', ') : type
     logActivity({
       type: 'program_generated',
       title: `Program: ${program.name || goalSummary + ' Program'}`,
       description: `${numWeeks} weeks, ${daysPerWeek}x/week, ${duration}min sessions. ${type} program. ${currentLevel ? currentLevel + '→' + targetLevel : 'No targets set.'}`,
-      model: selectedModel,
+      model: STANDARD_MODEL,
       tokens: { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens },
       cost,
     })
@@ -321,7 +315,7 @@ ${type === 'mixed' ? '- Balance barbell/dumbbell work with bodyweight movements 
       body: JSON.stringify({
         program,
         usage: {
-          model: selectedModel,
+          model: STANDARD_MODEL,
           promptTokens: usage.prompt_tokens,
           completionTokens: usage.completion_tokens,
           totalTokens: usage.total_tokens,

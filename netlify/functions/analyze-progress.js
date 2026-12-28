@@ -2,6 +2,7 @@ import OpenAI from 'openai'
 import { verifyAuth, UNAUTHORIZED, CORS_HEADERS, OPTIONS_RESPONSE } from './utils/auth.js';
 import { logActivity, logError } from './utils/logger.js';
 import { checkRateLimit, deductCredits, refundCredits } from './utils/credits.js';
+import { STANDARD_MODEL, modelRequest, costOf } from './utils/models.js';
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY
@@ -79,41 +80,38 @@ Provide detailed analysis and actionable recommendations.`
     const startTime = Date.now()
 
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      ...modelRequest({ maxTokens: 1500, temperature: 0.6 }),
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt }
       ],
-      response_format: { type: 'json_object' },
-      temperature: 0.6,
-      max_tokens: 1500
+      response_format: { type: 'json_object' }
     })
 
     const responseTime = Date.now() - startTime
     const usage = completion.usage
+    const cost = costOf(usage)
 
     const tokenLog = {
       userId,
       feature: 'analyze',
-      model: 'gpt-4o-mini',
+      model: STANDARD_MODEL,
       promptTokens: usage.prompt_tokens,
       completionTokens: usage.completion_tokens,
       totalTokens: usage.total_tokens,
+      estimatedCost: cost,
       responseTimeMs: responseTime,
       createdAt: new Date().toISOString()
     }
 
     const analysis = JSON.parse(completion.choices[0].message.content)
 
-    // GPT-4o-mini: $0.15/$0.60 per 1M tokens
-    const cost = (usage.prompt_tokens / 1e6) * 0.15 + (usage.completion_tokens / 1e6) * 0.60
-
     // Log to portfolio activity feed
     logActivity({
       type: 'progress_analyzed',
       title: 'Analyzed Training Progress',
       description: `${timeframe || '30 days'} of workout data, ${workouts?.length || 0} workouts`,
-      model: 'gpt-4o-mini',
+      model: STANDARD_MODEL,
       tokens: { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens },
       cost,
     })

@@ -2,6 +2,7 @@ import OpenAI from 'openai'
 import admin from 'firebase-admin';
 import { buildSystemPrompt } from './utils/promptBuilder.js';
 import { logActivity, logError } from './utils/logger.js';
+import { STANDARD_MODEL, modelRequest, costOf } from './utils/models.js';
 
 // Initialize Firebase Admin if not already done
 if (!admin.apps.length) {
@@ -129,13 +130,11 @@ export default async (request) => {
         try {
           const startTime = Date.now();
           const openaiStream = await openai.chat.completions.create({
-            model: 'gpt-4o-mini',
+            ...modelRequest({ maxTokens: isWorkoutRequest ? 1200 : 500, temperature: 0.7 }),
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: message }
             ],
-            temperature: 0.7,
-            max_tokens: isWorkoutRequest ? 1200 : 500,
             stream: true,
             stream_options: { include_usage: true },
           });
@@ -171,11 +170,11 @@ export default async (request) => {
           const usageData = usage ? {
             userId: auth.uid,
             feature: 'ask-assistant',
-            model: 'gpt-4o-mini',
+            model: STANDARD_MODEL,
             promptTokens: usage.prompt_tokens,
             completionTokens: usage.completion_tokens,
             totalTokens: usage.total_tokens,
-            estimatedCost: (usage.prompt_tokens / 1e6) * 0.15 + (usage.completion_tokens / 1e6) * 0.60,
+            estimatedCost: costOf(usage),
             responseTimeMs: responseTime,
             userMessage: (message || '').slice(0, 500),
             assistantResponse: fullText.replace(/```workout[\s\S]*?```/g, '').trim().slice(0, 1000),
@@ -189,14 +188,13 @@ export default async (request) => {
 
           // Log activity (fire and forget)
           if (usage) {
-            const cost = (usage.prompt_tokens / 1e6) * 0.15 + (usage.completion_tokens / 1e6) * 0.60;
             logActivity({
               type: 'assistant_chat',
               title: workout ? 'Assistant Generated Workout (Stream)' : 'Assistant Answered Question (Stream)',
               description: message.slice(0, 120),
-              model: 'gpt-4o-mini',
+              model: STANDARD_MODEL,
               tokens: { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens },
-              cost,
+              cost: costOf(usage),
             });
           }
         } catch (err) {

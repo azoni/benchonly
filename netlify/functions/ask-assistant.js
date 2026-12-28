@@ -2,6 +2,7 @@ import OpenAI from 'openai'
 import { verifyAuth, UNAUTHORIZED, getCorsHeaders, optionsResponse } from './utils/auth.js';
 import { logActivity, logError } from './utils/logger.js';
 import { checkRateLimit, deductCredits, refundCredits } from './utils/credits.js';
+import { STANDARD_MODEL, modelRequest, costOf } from './utils/models.js';
 import { buildContextString, PERSONALITY_PROMPTS } from './utils/promptBuilder.js';
 
 const openai = new OpenAI({
@@ -66,13 +67,11 @@ ${contextString}`
 
       const startTime = Date.now()
       const completion = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
+        ...modelRequest({ maxTokens: 300, temperature: 0.8 }),
         messages: [
           { role: 'system', content: greetingPrompt },
           { role: 'user', content: 'Generate my greeting and quick actions.' }
-        ],
-        temperature: 0.8,
-        max_tokens: 300
+        ]
       })
 
       const responseTime = Date.now() - startTime
@@ -92,11 +91,11 @@ ${contextString}`
         console.error('[ask-assistant] Failed to parse greeting:', e, raw)
       }
 
-      const cost = (usage.prompt_tokens / 1e6) * 0.15 + (usage.completion_tokens / 1e6) * 0.60
+      const cost = costOf(usage)
       logActivity({
         type: 'assistant_greeting',
         title: 'AI Coach Greeting',
-        model: 'gpt-4o-mini',
+        model: STANDARD_MODEL,
         tokens: { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens },
         cost,
       })
@@ -105,7 +104,7 @@ ${contextString}`
         statusCode: 200,
         headers: { 'Content-Type': 'application/json', ...cors },
         body: JSON.stringify({ greeting, quickActions, usage: {
-          userId, feature: 'ask-assistant-greeting', model: 'gpt-4o-mini',
+          userId, feature: 'ask-assistant-greeting', model: STANDARD_MODEL,
           promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens,
           totalTokens: usage.total_tokens, estimatedCost: cost, responseTimeMs: responseTime,
           userMessage: '[greeting request]',
@@ -156,13 +155,11 @@ ${contextString}`
 
     const startTime = Date.now()
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      ...modelRequest({ maxTokens: isWorkoutRequest ? 1200 : 500, temperature: 0.7 }),
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: message }
-      ],
-      temperature: 0.7,
-      max_tokens: isWorkoutRequest ? 1200 : 500
+      ]
     })
 
     const responseTime = Date.now() - startTime
@@ -176,13 +173,13 @@ ${contextString}`
     }
 
     const cleanMessage = responseText.replace(/```workout[\s\S]*?```/g, '').trim()
-    const cost = (usage.prompt_tokens / 1e6) * 0.15 + (usage.completion_tokens / 1e6) * 0.60
+    const cost = costOf(usage)
 
     logActivity({
       type: 'assistant_chat',
       title: workout ? 'Assistant Generated Workout' : 'Assistant Answered Question',
       description: message.slice(0, 120),
-      model: 'gpt-4o-mini',
+      model: STANDARD_MODEL,
       tokens: { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens },
       cost,
     })
@@ -193,7 +190,7 @@ ${contextString}`
       body: JSON.stringify({
         message: cleanMessage, workout,
         usage: {
-          userId, feature: 'ask-assistant', model: 'gpt-4o-mini',
+          userId, feature: 'ask-assistant', model: STANDARD_MODEL,
           promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens,
           totalTokens: usage.total_tokens, estimatedCost: cost, responseTimeMs: responseTime,
           userMessage: (message || '').slice(0, 500),

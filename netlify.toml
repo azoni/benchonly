@@ -18,7 +18,7 @@
   node_bundler = "esbuild"
   directory = "netlify/functions"
 
-# Increase timeout for AI generation functions (default 10s is too short for GPT-4o)
+# Increase timeout for AI generation functions (default 10s is too short for the AI models)
 [functions."generate-workout"]
   timeout = 26
 

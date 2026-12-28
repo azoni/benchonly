@@ -1480,7 +1480,7 @@ export default function AdminPage() {
                     }`}
                   >
                     <div className="font-semibold">Standard</div>
-                    <div className="text-xs opacity-75 mt-1">GPT-4o-mini (~$0.001/workout)</div>
+                    <div className="text-xs opacity-75 mt-1">GPT-6 Luna (~$0.001/workout)</div>
                   </button>
                   <button
                     type="button"
@@ -1492,7 +1492,7 @@ export default function AdminPage() {
                     }`}
                   >
                     <div className="font-semibold">Premium</div>
-                    <div className="text-xs opacity-75 mt-1">GPT-4o (~$0.02/workout)</div>
+                    <div className="text-xs opacity-75 mt-1">GPT-6.1 Terra (~$0.01/workout)</div>
                   </button>
                 </div>
               </div>

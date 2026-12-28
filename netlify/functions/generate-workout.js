@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { verifyAuth, UNAUTHORIZED, getCorsHeaders, optionsResponse, admin } from './utils/auth.js';
 import { logActivity, logError } from './utils/logger.js';
 import { checkRateLimit, deductCredits, refundCredits } from './utils/credits.js';
+import { STANDARD_MODEL, PREMIUM_MODEL, modelRequest, costOf } from './utils/models.js';
 
 const db = admin.apps.length ? admin.firestore() : null;
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 24000 });
@@ -32,7 +33,7 @@ export async function handler(event) {
     // Use targetUserId only if caller is admin (for impersonation)
     const userId = (auth.isAdmin && targetUserId) ? targetUserId : auth.uid;
     // Enforce admin-only premium model
-    const selectedModel = (model === 'premium' && auth.isAdmin) ? 'gpt-4.1-mini' : 'gpt-4o-mini';
+    const selectedModel = (model === 'premium' && auth.isAdmin) ? PREMIUM_MODEL : STANDARD_MODEL;
     creditCost = model === 'premium' ? 100 : 5;
 
     // Server-side credit deduction
@@ -327,14 +328,12 @@ IMPORTANT: EVERY exercise MUST include "howTo" (1-2 sentence form description), 
 
     const startTime = Date.now();
     const completion = await openai.chat.completions.create({
-      model: selectedModel,
+      ...modelRequest({ model: selectedModel, maxTokens: category !== 'strength' ? 5000 : 4500, temperature: 0.7 }),
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
       response_format: { type: 'json_object' },
-      temperature: 0.7,
-      max_tokens: category !== 'strength' ? 5000 : 4500,
     });
 
     const responseTime = Date.now() - startTime;
@@ -413,12 +412,7 @@ IMPORTANT: EVERY exercise MUST include "howTo" (1-2 sentence form description), 
       });
     }
 
-    let cost;
-    if (selectedModel === 'gpt-4.1-mini') {
-      cost = (usage.prompt_tokens / 1e6) * 0.40 + (usage.completion_tokens / 1e6) * 1.60;
-    } else {
-      cost = (usage.prompt_tokens / 1e6) * 0.15 + (usage.completion_tokens / 1e6) * 0.60;
-    }
+    const cost = costOf(usage, selectedModel);
 
     if (workout.exercises && Array.isArray(workout.exercises)) {
       workout.exercises.forEach(ex => {

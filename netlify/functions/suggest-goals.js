@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import { verifyAuth, UNAUTHORIZED, CORS_HEADERS, OPTIONS_RESPONSE, admin } from './utils/auth.js';
 import { checkRateLimit, deductCredits, refundCredits } from './utils/credits.js';
+import { modelRequest } from './utils/models.js';
 
 const db = admin.apps.length ? admin.firestore() : null;
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
@@ -85,14 +86,12 @@ OUTPUT JSON only, no markdown:
 }`;
 
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      ...modelRequest({ maxTokens: 1000, temperature: 0.7 }),
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: context },
       ],
       response_format: { type: 'json_object' },
-      temperature: 0.7,
-      max_tokens: 1000,
     });
 
     let result;

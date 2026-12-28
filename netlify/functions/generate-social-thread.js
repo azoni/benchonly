@@ -1,5 +1,6 @@
 import { verifyAuth, UNAUTHORIZED, getCorsHeaders, optionsResponse, admin } from './utils/auth.js';
 import OpenAI from 'openai';
+import { STANDARD_MODEL, modelRequest, costOf } from './utils/models.js';
 
 const db = admin.apps.length ? admin.firestore() : null;
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 24000 });
@@ -140,14 +141,12 @@ export async function handler(event) {
     const startTime = Date.now();
 
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      ...modelRequest({ maxTokens: 3000, temperature: 0.9 }),
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: `Generate a ${contentType} thread about: ${topic.replace(/_/g, ' ')}` },
       ],
       response_format: { type: 'json_object' },
-      temperature: 0.9,
-      max_tokens: 3000,
     });
 
     const responseTimeMs = Date.now() - startTime;
@@ -181,10 +180,10 @@ export async function handler(event) {
       likes: 0,
       retweets: 0,
       replies: 0,
-      model: 'gpt-4o-mini',
+      model: STANDARD_MODEL,
       promptTokens: usage.prompt_tokens || 0,
       completionTokens: usage.completion_tokens || 0,
-      estimatedCost: ((usage.prompt_tokens || 0) * 0.00000015 + (usage.completion_tokens || 0) * 0.0000006),
+      estimatedCost: costOf(usage),
       generationTimeMs: responseTimeMs,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
@@ -193,11 +192,11 @@ export async function handler(event) {
     try {
       await db.collection('tokenUsage').add({
         feature: 'social-thread',
-        model: 'gpt-4o-mini',
+        model: STANDARD_MODEL,
         promptTokens: usage.prompt_tokens || 0,
         completionTokens: usage.completion_tokens || 0,
         totalTokens: usage.total_tokens || 0,
-        estimatedCost: ((usage.prompt_tokens || 0) * 0.00000015 + (usage.completion_tokens || 0) * 0.0000006),
+        estimatedCost: costOf(usage),
         responseTimeMs,
         userId: 'system',
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
